@@ -8,9 +8,9 @@
 
 **Blocked by:** 02 — Apptainer Definition Static Lexer and Heredoc Extractor
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Delimiter-agnostic tabular extraction from heredoc contents.
-- [ ] Label extractor parses tool and version metadata.
-- [ ] Primer scheme identification correctly identifies ARTIC and Midnight versions.
-- [ ] FASTQ naming pattern extractor extracts read pairs and barcode references.
+- [x] Delimiter-agnostic tabular extraction from heredoc contents.
+- [x] Label extractor parses tool and version metadata.
+- [x] Primer scheme identification correctly identifies ARTIC and Midnight versions.
+- [x] FASTQ naming pattern extractor extracts read pairs and barcode references.
