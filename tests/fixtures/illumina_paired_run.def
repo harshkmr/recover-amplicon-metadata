@@ -1,0 +1,42 @@
+Bootstrap: docker
+From: broadinstitute/viral-pipelines:2.1.25
+
+%labels
+    Author clinical-micro@hospital.org
+    Pipeline SARS-CoV-2-Illumina-PE
+    Version 1.4.2
+    Tool_BWA 0.7.17
+    Tool_iVar 1.3.1
+    Tool_Samtools 1.16
+    Tool_Trimmomatic 0.39
+    Sequencer Illumina-NextSeq500
+
+%environment
+    export RUN_ID=ILMN_COV2_20230620_PE12
+    export PRIMER_BED=/schemes/nCoV-2019/V3/nCoV-2019.primer.bed
+
+%post
+    mkdir -p /schemes/nCoV-2019/V3
+    curl -sL -o /schemes/nCoV-2019/V3/nCoV-2019.primer.bed \
+        https://raw.githubusercontent.com/artic-network/primer-schemes/master/nCoV-2019/V3/nCoV-2019.primer.bed
+
+    cat << 'EOF' > /metadata/sample_sheet.csv
+Sample_ID,Sample_Name,Barcode,Primer_Scheme
+IL-01,Patient_101,BC01,ARTIC-V3
+IL-02,Patient_102,BC02,ARTIC-V3
+IL-03,Patient_103,BC03,ARTIC-V3
+IL-04,Patient_104,BC04,ARTIC-V3
+IL-05,Patient_105,BC05,ARTIC-V3
+IL-06,Patient_106,BC06,ARTIC-V3
+IL-07,Patient_107,BC07,ARTIC-V3
+IL-08,Patient_108,BC08,ARTIC-V3
+IL-09,Patient_109,BC09,ARTIC-V3
+IL-10,Patient_110,BC10,ARTIC-V3
+IL-11,Patient_111,BC11,ARTIC-V3
+IL-12,Patient_112,BC12,ARTIC-V3
+EOF
+
+    # Paired end alignments
+    bwa mem -t 4 ref.fasta /reads/IL-01_BC01_R1_001.fastq.gz /reads/IL-01_BC01_R2_001.fastq.gz | samtools sort -o IL-01.bam
+    bwa mem -t 4 ref.fasta /reads/IL-02_BC02_R1_001.fastq.gz /reads/IL-02_BC02_R2_001.fastq.gz | samtools sort -o IL-02.bam
+    bwa mem -t 4 ref.fasta /reads/IL-03_BC03_R1_001.fastq.gz /reads/IL-03_BC03_R2_001.fastq.gz | samtools sort -o IL-03.bam

@@ -18,7 +18,7 @@ class FastqEvidenceExtractor:
         re.IGNORECASE,
     )
     BARCODE_TOKEN_RE = re.compile(
-        r"\b((?:barcode|bc|nb)[-_]?[0-9]{1,3})\b",
+        r"(?<![a-zA-Z0-9])((?:barcode|bc|nb)[-_]?[0-9]{1,3})(?![a-zA-Z0-9])",
         re.IGNORECASE,
     )
     PAIR_R1_RE = re.compile(r"[_.-](?:R1|1)(?:[_.-][0-9]+)?\.(?:fastq|fq)(?:\.gz)?", re.IGNORECASE)

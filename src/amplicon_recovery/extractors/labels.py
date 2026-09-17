@@ -13,11 +13,26 @@ class ToolLabelExtractor:
     from %labels and metadata directives.
     """
 
-    KNOWN_TOOLS = [
-        "artic", "medaka", "pangolin", "nextclade", "clair3", "ivar",
-        "samtools", "bwa", "minimap2", "snakemake", "nextflow", "guppy",
-        "dorado", "bcftools", "bedtools", "nanopolish"
-    ]
+    CANONICAL_TOOL_NAMES = {
+        "artic": "ARTIC",
+        "medaka": "Medaka",
+        "pangolin": "Pangolin",
+        "nextclade": "Nextclade",
+        "clair3": "Clair3",
+        "ivar": "iVar",
+        "samtools": "Samtools",
+        "bwa": "BWA",
+        "minimap2": "Minimap2",
+        "snakemake": "Snakemake",
+        "nextflow": "Nextflow",
+        "guppy": "Guppy",
+        "dorado": "Dorado",
+        "bcftools": "BCFtools",
+        "bedtools": "BEDtools",
+        "nanopolish": "Nanopolish",
+        "trimmomatic": "Trimmomatic",
+    }
+    KNOWN_TOOLS = list(CANONICAL_TOOL_NAMES.keys())
 
     LABEL_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_.-]+)(?:[:=\s]+)(.+)$")
 
@@ -63,11 +78,12 @@ class ToolLabelExtractor:
                     match = re.search(pattern, text, re.IGNORECASE)
                     if match:
                         ver = match.group(1).lstrip("vV")
+                        canonical_name = cls.CANONICAL_TOOL_NAMES.get(tool.lower(), tool.capitalize())
                         labels.append(
                             ExtractedToolLabel(
                                 key=f"{tool.upper()}_VERSION",
                                 value=ver,
-                                tool_name=tool.capitalize(),
+                                tool_name=canonical_name,
                                 version=ver,
                                 section=sec_name,
                             )
@@ -82,10 +98,10 @@ class ToolLabelExtractor:
         # Check if key matches known tool
         for kt in cls.KNOWN_TOOLS:
             if kt in clean_key:
-                # Value might be version string like '1.2.1' or 'v1.2.1'
                 ver_match = re.search(r"([0-9]+\.[0-9]+(?:\.[0-9a-zA-Z._-]+)?)", value)
                 version = ver_match.group(1) if ver_match else value
-                return kt.capitalize(), version
+                canonical_name = cls.CANONICAL_TOOL_NAMES.get(kt, kt.capitalize())
+                return canonical_name, version
 
         # General label (e.g. Author, Pipeline)
         ver_match = re.search(r"([0-9]+\.[0-9]+(?:\.[0-9a-zA-Z._-]+)?)", value)

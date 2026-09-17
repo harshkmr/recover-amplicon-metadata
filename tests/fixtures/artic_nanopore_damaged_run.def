@@ -1,0 +1,74 @@
+Bootstrap: docker
+From: ont-artic-sars-cov2:latest
+
+# SARS-CoV-2 Surveillance Pipeline - Oxford Nanopore
+# Lab Registry Snapshot: Damaged during node failure
+
+%labels
+    Maintainer genomic-epidemiology@health-lab.gov
+    Pipeline SARS-CoV-2-Nanopore-Field
+    Pipeline_Version 3.2.0
+    Tool_ARTIC 1.2.3
+    Tool_Medaka 1.8.0
+    Tool_Pangolin 4.3.1
+    Tool_Nextclade 2.14.1
+    Platform Oxford-Nanopore
+    Instrument GridION-X5
+
+%environment
+    export LC_ALL=C
+    export RUN_ID=NANO_COV2_20230815_RUN01
+    export RUN_DATE=2023-08-15
+    export PRIMER_BED=/opt/artic-ncov2019/primer_schemes/nCoV-2019/V4.1/nCoV-2019.primer.bed
+
+%post
+    apt-get update && apt-get install -y wget curl bwa samtools
+    
+    # Setup primer schemes
+    mkdir -p /opt/artic-ncov2019/primer_schemes/nCoV-2019/V4.1
+    wget -O /opt/artic-ncov2019/primer_schemes/nCoV-2019/V4.1/nCoV-2019.primer.bed \
+        https://raw.githubusercontent.com/artic-network/primer-schemes/master/nCoV-2019/V4.1/nCoV-2019.primer.bed
+
+    # Embedded Lab Sample Manifest Recovered From Build Script
+    mkdir -p /manifests
+    cat << 'EOF' > /manifests/sample_manifest.tsv
+sample_id	sample_name	barcode	primer_scheme	patient_cohort
+COV-WA-001	WA-S001	barcode01	ARTIC-V4.1	Outbreak-Alpha
+COV-WA-002	WA-S002	barcode02	ARTIC-V4.1	Outbreak-Alpha
+COV-WA-003	WA-S003	barcode03	ARTIC-V4.1	Community-Surv
+COV-WA-004	WA-S004	barcode04	ARTIC-V4.1	Community-Surv
+COV-WA-005	WA-S005	barcode05	ARTIC-V4.1	Hospital-Admit
+COV-WA-006	WA-S006	barcode06	ARTIC-V4.1	Hospital-Admit
+COV-WA-007	WA-S007	barcode07	ARTIC-V4.1	Hospital-Admit
+COV-WA-008	WA-S008	barcode08	ARTIC-V4.1	Hospital-Admit
+COV-WA-009	WA-S009	barcode09	ARTIC-V4.1	Outbreak-Alpha
+COV-WA-010	WA-S010	barcode10	ARTIC-V4.1	Outbreak-Alpha
+COV-WA-011	WA-S011	barcode11	ARTIC-V4.1	Community-Surv
+COV-WA-012	WA-S012	barcode12	ARTIC-V4.1	Community-Surv
+COV-WA-013	WA-S013	barcode13	ARTIC-V4.1	Community-Surv
+COV-WA-014	WA-S014	barcode14	ARTIC-V4.1	Community-Surv
+COV-WA-015	WA-S015	barcode15	ARTIC-V4.1	Surveillance
+COV-WA-016	WA-S016	barcode16	ARTIC-V4.1	Surveillance
+COV-WA-017	WA-S017	barcode17	ARTIC-V4.1	Surveillance
+COV-WA-018	WA-S018	barcode18	ARTIC-V4.1	Surveillance
+COV-WA-019	WA-S019	barcode19	ARTIC-V4.1	Surveillance
+COV-WA-020	WA-S020	barcode20	ARTIC-V4.1	Surveillance
+COV-WA-021	WA-S021	barcode21	ARTIC-V4.1	Surveillance
+COV-WA-022	WA-S022	barcode22	ARTIC-V4.1	Surveillance
+COV-WA-023	WA-S023	barcode23	ARTIC-V4.1	Negative-Control
+COV-WA-024	WA-S024	barcode24	ARTIC-V4.1	Positive-Control
+EOF
+
+    # Analysis loop over all 24 multiplexed barcodes
+    for bc in barcode01 barcode02 barcode03 barcode04 barcode05 barcode06 \
+              barcode07 barcode08 barcode09 barcode10 barcode11 barcode12 \
+              barcode13 barcode14 barcode15 barcode16 barcode17 barcode18 \
+              barcode19 barcode20 barcode21 barcode22 barcode23 barcode24; do
+        artic minion --medaka --normalise 200 --threads 8 \
+            --scheme-directory /opt/artic-ncov2019/primer_schemes \
+            --read-file /fastqs/NANO_COV2_20230815_${bc}.fastq.gz \
+            nCoV-2019/V4.1 "COVID-RUN01-${bc}"
+    done
+
+%runscript
+    echo "ARTIC Nanopore pipeline ready"

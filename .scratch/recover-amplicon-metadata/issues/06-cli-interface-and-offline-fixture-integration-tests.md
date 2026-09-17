@@ -13,9 +13,9 @@
 
 **Blocked by:** 05 — Deterministic Audit Reporting and SHA-256 Checksum Engine
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] CLI executes `recover`, `inspect`, and `verify` with clean stdout/stderr and exit codes.
-- [ ] Offline fixtures model authentic SARS-CoV-2 amplicon Apptainer specs.
-- [ ] End-to-end tests verify 100% accurate recovery on test fixtures.
-- [ ] Golden hash verification test ensures repeatable audit hashes.
+- [x] CLI executes `recover`, `inspect`, and `verify` with clean stdout/stderr and exit codes.
+- [x] Offline fixtures model authentic SARS-CoV-2 amplicon Apptainer specs.
+- [x] End-to-end tests verify 100% accurate recovery on test fixtures.
+- [x] Golden hash verification test ensures repeatable audit hashes.

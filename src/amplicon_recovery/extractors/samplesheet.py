@@ -146,14 +146,29 @@ class SampleSheetExtractor:
     @classmethod
     def _map_fieldnames(cls, fieldnames: list[str]) -> dict[str, str]:
         mapping = {}
+        has_sample_id = False
+
+        # First pass: check for explicit sample_id
         for col in fieldnames:
             c = col.strip().lower().replace(" ", "_").replace("-", "_")
-            if c in cls.BARCODE_KEYS or "barcode" in c or "index" in c:
+            if c in ("sample_id", "sampleid", "id"):
+                has_sample_id = True
+                break
+
+        for col in fieldnames:
+            c = col.strip().lower().replace(" ", "_").replace("-", "_")
+            if c in cls.BARCODE_KEYS or "barcode" in c or ("index" in c and "sample" not in c):
                 mapping[col] = "barcode"
-            elif c in cls.SAMPLE_ID_KEYS:
+            elif c in ("sample_id", "sampleid", "id"):
                 mapping[col] = "sample_id"
-            elif c in cls.SAMPLE_NAME_KEYS:
+            elif c in ("sample_name", "samplename", "name", "patient_id", "patient"):
                 mapping[col] = "sample_name"
+            elif c == "sample":
+                if has_sample_id:
+                    mapping[col] = "sample_name"
+                else:
+                    mapping[col] = "sample_id"
+                    has_sample_id = True
             elif c in cls.SCHEME_KEYS:
                 mapping[col] = "primer_scheme"
             else:

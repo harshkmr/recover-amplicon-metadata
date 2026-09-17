@@ -1,0 +1,21 @@
+# Corrupted Apptainer spec with missing header and broken sections
+Bootstrap: docker
+From: debian:bullseye-slim
+
+%post
+    # Warning: Script was interrupted during write
+    echo "Restoring primer bed..."
+    wget http://example.org/schemes/SARS-CoV-2/Midnight-1200/midnight1200.primer.bed
+    
+    # Broken sample table fragment inside echo statements
+    cat << 'EOF' > /tmp/partial_samples.tsv
+sample_id	barcode
+FRAG-01	barcode01
+FRAG-02	barcode02
+FRAG-03	barcode03
+EOF
+
+    # Shell commands processing extra uncataloged barcodes
+    for sample in barcode01 barcode02 barcode03 barcode04 barcode05; do
+        python run_variant.py --input /data/${sample}.fastq.gz
+    done

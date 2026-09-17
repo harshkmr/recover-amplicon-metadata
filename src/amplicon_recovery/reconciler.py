@@ -205,4 +205,7 @@ class ReconciliationEngine:
         m_nb = re.match(r"^nb([0-9])$", b)
         if m_nb:
             return f"nb0{m_nb.group(1)}"
+        m_bc = re.match(r"^bc([0-9])$", b)
+        if m_bc:
+            return f"bc0{m_bc.group(1)}"
         return b
