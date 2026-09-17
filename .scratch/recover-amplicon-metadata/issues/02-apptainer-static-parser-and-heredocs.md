@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 — Project Scaffolding and Core Domain Models
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Parser reads `.def` files as plain text without container tool dependencies.
-- [ ] Correctly identifies and segments all standard Apptainer sections.
-- [ ] Safely extracts shell heredocs with target paths and content preserved.
-- [ ] Unit tests verify parser behavior across various formatting styles.
+- [x] Parser reads `.def` files as plain text without container tool dependencies.
+- [x] Correctly identifies and segments all standard Apptainer sections.
+- [x] Safely extracts shell heredocs with target paths and content preserved.
+- [x] Unit tests verify parser behavior across various formatting styles.
