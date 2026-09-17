@@ -1,12 +1,13 @@
-from __future__ import annotations
-
 import csv
 import io
+import logging
 import re
 from typing import Optional
 
 from amplicon_recovery.models import ExtractedSample
 from amplicon_recovery.parser import ApptainerSpec, Heredoc
+
+logger = logging.getLogger(__name__)
 
 
 class SampleSheetExtractor:
@@ -118,7 +119,6 @@ class SampleSheetExtractor:
                 sample_name = sample_id
 
             if sample_id and barcode:
-                # Sanitize barcode format (e.g., normalize 'barcode01', 'BC01', 'NB01')
                 norm_barcode = cls._normalize_barcode(barcode)
                 results.append(
                     ExtractedSample(
@@ -130,6 +130,8 @@ class SampleSheetExtractor:
                         extra_fields=extras,
                     )
                 )
+            else:
+                logger.debug("Skipping non-sample row in %s: sample_id=%s, barcode=%s", source_desc, sample_id, barcode)
 
         return results
 

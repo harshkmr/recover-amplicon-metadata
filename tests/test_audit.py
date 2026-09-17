@@ -80,3 +80,26 @@ def test_audit_engine_determinism(tmp_path):
     md = AuditEngine.format_text_summary(audit1)
     assert "RUN_001" in md
     assert audit1.reconciled_sha256 in md
+
+
+def test_audit_report_tamper_detection(tmp_path):
+    import json
+    spec = ApptainerParser.parse_text(SPEC_TEXT, source_name="run.def")
+    run = RunMetadata(run_id="RUN_002", platform=Platform.NANOPORE)
+    audit = AuditEngine.generate_audit(spec, run, [], [], [])
+
+    report_file = tmp_path / "tamper_test.json"
+    AuditEngine.save_json_report(audit, report_file)
+
+    # Valid report verifies
+    assert AuditEngine.verify_report(report_file, audit.reconciled_sha256) is True
+
+    # Tamper with the report content without updating the hash
+    with open(report_file, "r") as f:
+        data = json.load(f)
+    data["total_samples_recovered"] = 9999  # tampering
+    with open(report_file, "w") as f:
+        json.dump(data, f)
+
+    # Must fail because recalculated cryptographic hash does not match payload!
+    assert AuditEngine.verify_report(report_file, audit.reconciled_sha256) is False

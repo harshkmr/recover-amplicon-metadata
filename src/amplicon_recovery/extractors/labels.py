@@ -45,10 +45,16 @@ class ToolLabelExtractor:
         if labels_sec:
             for _, line in labels_sec.lines:
                 stripped = line.strip()
-                if not stripped or stripped.startswith("#"):
+                if not stripped:
                     continue
 
-                m = cls.LABEL_LINE_RE.match(stripped)
+                # Strip leading comment hash if present to extract metadata from comments
+                if stripped.startswith("#"):
+                    comment_body = stripped.lstrip("#").strip()
+                    m = cls.LABEL_LINE_RE.match(comment_body)
+                else:
+                    m = cls.LABEL_LINE_RE.match(stripped)
+
                 if not m:
                     continue
 

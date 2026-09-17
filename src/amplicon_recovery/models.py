@@ -17,6 +17,12 @@ class Platform(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
+class ReadPair(str, Enum):
+    R1 = "R1"
+    R2 = "R2"
+    SE = "SE"
+
+
 @dataclass(frozen=True)
 class ExtractedSample:
     """Sample data recovered from embedded sheets or configs."""
@@ -58,18 +64,66 @@ class ExtractedFastqEvidence:
     command_snippet: str = ""
 
 
-@dataclass
+@dataclass(frozen=True)
 class ReconciliationRecord:
     """Normalized, reconciled sample record with provenance."""
     sample_id: str
     sample_name: str
     barcode: str
     primer_scheme: str
-    fastq_r1: Optional[str] = None
-    fastq_r2: Optional[str] = None
+    fastq_forward: Optional[str] = None
+    fastq_reverse: Optional[str] = None
     confidence: ConfidenceLevel = ConfidenceLevel.MEDIUM
-    evidence_sources: list[str] = field(default_factory=list)
+    evidence_sources: tuple[str, ...] = field(default_factory=tuple)
     notes: str = ""
+
+    def __init__(
+        self,
+        sample_id: str,
+        sample_name: str,
+        barcode: str,
+        primer_scheme: str,
+        fastq_forward: Optional[str] = None,
+        fastq_reverse: Optional[str] = None,
+        fastq_r1: Optional[str] = None,
+        fastq_r2: Optional[str] = None,
+        confidence: ConfidenceLevel = ConfidenceLevel.MEDIUM,
+        reconciliation_confidence: Optional[str] = None,
+        evidence_sources: Any = (),
+        notes: str = "",
+    ):
+        object.__setattr__(self, "sample_id", sample_id)
+        object.__setattr__(self, "sample_name", sample_name)
+        object.__setattr__(self, "barcode", barcode)
+        object.__setattr__(self, "primer_scheme", primer_scheme)
+        object.__setattr__(self, "fastq_forward", fastq_forward or fastq_r1)
+        object.__setattr__(self, "fastq_reverse", fastq_reverse or fastq_r2)
+
+        conf = confidence
+        if reconciliation_confidence is not None:
+            conf = ConfidenceLevel(reconciliation_confidence)
+        object.__setattr__(self, "confidence", conf)
+
+        if isinstance(evidence_sources, (list, set)):
+            object.__setattr__(self, "evidence_sources", tuple(evidence_sources))
+        elif isinstance(evidence_sources, tuple):
+            object.__setattr__(self, "evidence_sources", evidence_sources)
+        else:
+            object.__setattr__(self, "evidence_sources", ())
+
+        object.__setattr__(self, "notes", notes)
+
+    @property
+    def fastq_r1(self) -> Optional[str]:
+        return self.fastq_forward
+
+    @property
+    def fastq_r2(self) -> Optional[str]:
+        return self.fastq_reverse
+
+    @property
+    def reconciliation_confidence(self) -> str:
+        return self.confidence.value
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -77,15 +131,18 @@ class ReconciliationRecord:
             "sample_name": self.sample_name,
             "barcode": self.barcode,
             "primer_scheme": self.primer_scheme,
-            "fastq_r1": self.fastq_r1,
-            "fastq_r2": self.fastq_r2,
+            "fastq_forward": self.fastq_forward,
+            "fastq_reverse": self.fastq_reverse,
+            "fastq_r1": self.fastq_forward,
+            "fastq_r2": self.fastq_reverse,
             "confidence": self.confidence.value,
-            "evidence_sources": self.evidence_sources,
+            "reconciliation_confidence": self.confidence.value,
+            "evidence_sources": list(self.evidence_sources),
             "notes": self.notes,
         }
 
 
-@dataclass
+@dataclass(frozen=True)
 class RunMetadata:
     """Sequencing run and container provenance."""
     run_id: str
@@ -95,7 +152,7 @@ class RunMetadata:
     spec_source_path: str = ""
 
 
-@dataclass
+@dataclass(frozen=True)
 class AuditSummary:
     """Audit payload containing recovery metrics and cryptographic verification."""
     source_spec_file: str

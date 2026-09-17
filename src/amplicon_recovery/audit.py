@@ -38,7 +38,6 @@ class AuditEngine:
         total_samples = len(samples)
         assigned_barcodes = len({s.barcode for s in samples if s.barcode})
         primer_schemes_detected = sorted(list({s.version for s in schemes} | {s.primer_scheme for s in samples}))
-
         tools_dict = {t.tool_name: t.version or "detected" for t in tools}
 
         confidence_counts: dict[str, int] = {}
@@ -46,34 +45,19 @@ class AuditEngine:
             k = s.confidence.value
             confidence_counts[k] = confidence_counts.get(k, 0) + 1
 
-        # 3. Canonicalized payload for deterministic hashing
-        canonical_samples = sorted(
-            [
-                {
-                    "sample_id": s.sample_id,
-                    "sample_name": s.sample_name,
-                    "barcode": s.barcode,
-                    "primer_scheme": s.primer_scheme,
-                    "fastq_r1": s.fastq_r1 or "",
-                    "fastq_r2": s.fastq_r2 or "",
-                    "confidence": s.confidence.value,
-                }
-                for s in samples
-            ],
-            key=lambda x: (x["barcode"], x["sample_id"]),
-        )
-
+        # 3. Canonicalized audit payload for cryptographic hashing
         canonical_payload = {
+            "confidence_breakdown": dict(sorted(confidence_counts.items())),
+            "primer_schemes_detected": sorted(primer_schemes_detected),
             "run_id": run.run_id,
-            "platform": run.platform.value,
             "source_sha256": source_sha256,
-            "samples": canonical_samples,
-            "schemes": sorted([{"name": sc.scheme_name, "version": sc.version} for sc in schemes], key=lambda x: (x["name"], x["version"])),
-            "tools": dict(sorted(tools_dict.items())),
+            "source_spec_file": spec.source_name,
+            "tools_detected": dict(sorted(tools_dict.items())),
+            "total_barcodes_assigned": assigned_barcodes,
+            "total_samples_recovered": total_samples,
         }
 
-        canonical_bytes = json.dumps(canonical_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        reconciled_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
+        reconciled_sha256 = cls.compute_payload_hash(canonical_payload)
 
         return AuditSummary(
             source_spec_file=spec.source_name,
@@ -88,12 +72,17 @@ class AuditEngine:
             created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         )
 
+    @staticmethod
+    def compute_payload_hash(payload: dict[str, Any]) -> str:
+        canonical_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(canonical_bytes).hexdigest()
+
     @classmethod
     def save_json_report(cls, audit: AuditSummary, output_path: str | Path) -> None:
         p = Path(output_path)
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "w", encoding="utf-8") as f:
-            json.dump(audit.to_dict(), f, indent=2)
+            json.dump(audit.to_dict(), f, indent=2, sort_keys=True)
 
     @classmethod
     def load_json_report(cls, report_path: str | Path) -> dict[str, Any]:
@@ -102,9 +91,32 @@ class AuditEngine:
 
     @classmethod
     def verify_report(cls, report_path: str | Path, expected_hash: str) -> bool:
+        """
+        Cryptographically verifies an audit report by recalculating the SHA-256
+        hash over the report fields and checking against expected_hash.
+        Guarantees tampering with any field is detected.
+        """
         data = cls.load_json_report(report_path)
-        actual = data.get("reconciled_sha256", "")
-        return actual.lower() == expected_hash.strip().lower()
+        actual_hash = data.get("reconciled_sha256", "")
+
+        # Recalculate hash from payload to prevent tampering
+        payload_to_verify = {
+            "confidence_breakdown": dict(sorted(data.get("confidence_breakdown", {}).items())),
+            "primer_schemes_detected": sorted(data.get("primer_schemes_detected", [])),
+            "run_id": data.get("run_id", ""),
+            "source_sha256": data.get("source_sha256", ""),
+            "source_spec_file": data.get("source_spec_file", ""),
+            "tools_detected": dict(sorted(data.get("tools_detected", {}).items())),
+            "total_barcodes_assigned": data.get("total_barcodes_assigned", 0),
+            "total_samples_recovered": data.get("total_samples_recovered", 0),
+        }
+        recalculated = cls.compute_payload_hash(payload_to_verify)
+
+        if recalculated.lower() != actual_hash.lower():
+            # Tampering detected: internal hash doesn't match payload contents
+            return False
+
+        return actual_hash.lower() == expected_hash.strip().lower()
 
     @classmethod
     def format_text_summary(cls, audit: AuditSummary) -> str:

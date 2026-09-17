@@ -47,9 +47,9 @@ class AmpliconDatabase:
         sample_name TEXT NOT NULL,
         barcode TEXT NOT NULL,
         primer_scheme_id INTEGER,
-        fastq_r1 TEXT,
-        fastq_r2 TEXT,
-        confidence TEXT NOT NULL,
+        fastq_forward TEXT,
+        fastq_reverse TEXT,
+        reconciliation_confidence TEXT NOT NULL,
         notes TEXT,
         PRIMARY KEY (sample_id, run_id),
         FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE,
@@ -79,6 +79,8 @@ class AmpliconDatabase:
 
     CREATE INDEX IF NOT EXISTS idx_samples_run ON samples(run_id);
     CREATE INDEX IF NOT EXISTS idx_samples_barcode ON samples(barcode);
+    CREATE INDEX IF NOT EXISTS idx_samples_sample_name ON samples(sample_name);
+    CREATE INDEX IF NOT EXISTS idx_samples_scheme ON samples(primer_scheme_id);
     CREATE INDEX IF NOT EXISTS idx_tool_run ON tool_metadata(run_id);
     """
 
@@ -130,12 +132,10 @@ class AmpliconDatabase:
                 scheme_id_map[s.version] = cursor.lastrowid
                 scheme_id_map[s.scheme_name] = cursor.lastrowid
 
-            # Default scheme ID if present
             default_scheme_id = list(scheme_id_map.values())[0] if scheme_id_map else None
 
             # 3. Insert Samples
             for smp in samples:
-                # Resolve scheme ID
                 sid = default_scheme_id
                 for k, v in scheme_id_map.items():
                     if k.lower() in smp.primer_scheme.lower():
@@ -146,7 +146,7 @@ class AmpliconDatabase:
                     """
                     INSERT OR REPLACE INTO samples (
                         sample_id, run_id, sample_name, barcode, primer_scheme_id,
-                        fastq_r1, fastq_r2, confidence, notes
+                        fastq_forward, fastq_reverse, reconciliation_confidence, notes
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
@@ -155,8 +155,8 @@ class AmpliconDatabase:
                         smp.sample_name,
                         smp.barcode,
                         sid,
-                        smp.fastq_r1,
-                        smp.fastq_r2,
+                        smp.fastq_forward,
+                        smp.fastq_reverse,
                         smp.confidence.value,
                         smp.notes,
                     ),
@@ -190,7 +190,12 @@ class AmpliconDatabase:
         with self.get_connection() as conn:
             rows = conn.execute(
                 """
-                SELECT s.*, p.scheme_name, p.version as scheme_version
+                SELECT s.*, 
+                       s.fastq_forward as fastq_r1,
+                       s.fastq_reverse as fastq_r2,
+                       s.reconciliation_confidence as confidence,
+                       p.scheme_name, 
+                       p.version as scheme_version
                 FROM samples s
                 LEFT JOIN primer_schemes p ON s.primer_scheme_id = p.scheme_id
                 WHERE s.run_id = ?

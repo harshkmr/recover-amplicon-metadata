@@ -22,6 +22,11 @@ class PrimerSchemeExtractor:
         r"(?:Midnight(?:-1200)?)[/_ -]*(v?[0-9]+(?:\.[0-9]+)*)?",
         re.IGNORECASE,
     )
+    # Explicit wget/curl invocation matching
+    DOWNLOAD_CMD_RE = re.compile(
+        r"(?:wget|curl)\s+[^\n\r]*(?:-O|-o|--output)\s+([^\s\n\r]+)\s+([^\s\n\r]+)",
+        re.IGNORECASE,
+    )
     BED_URL_RE = re.compile(
         r"(https?://[^\s\"']+(?:primer\.bed|\.bed)[^\s\"']*)",
         re.IGNORECASE,
@@ -38,7 +43,16 @@ class PrimerSchemeExtractor:
 
         all_text = spec.raw_content
 
-        # 1. Look for explicit BED URLs or paths
+        # 1. Look for explicit wget/curl download commands
+        for cmd_match in cls.DOWNLOAD_CMD_RE.finditer(all_text):
+            target_path, src_url = cmd_match.group(1), cmd_match.group(2)
+            for item in (src_url, target_path):
+                scheme = cls._build_scheme_from_text(item, detection_source="download_cmd")
+                if scheme and scheme.version not in seen:
+                    seen.add(scheme.version)
+                    schemes.append(scheme)
+
+        # 2. Look for explicit BED URLs or paths
         for url_match in cls.BED_URL_RE.finditer(all_text):
             url = url_match.group(1)
             scheme = cls._build_scheme_from_text(url, detection_source="url")
