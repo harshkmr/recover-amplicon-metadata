@@ -4,9 +4,9 @@
 
 **Blocked by:** 04 — Normalized SQLite Database Schema and Reconciliation Engine
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Deterministic JSON report generation with key-sorting and reproducible formatting.
-- [ ] SHA-256 checksum calculated over canonicalized recovered records.
-- [ ] Audit log record saved directly into the SQLite database.
-- [ ] Unit tests verify identical SHA-256 hash generation for identical input specs.
+- [x] Deterministic JSON report generation with key-sorting and reproducible formatting.
+- [x] SHA-256 checksum calculated over canonicalized recovered records.
+- [x] Audit log record saved directly into the SQLite database.
+- [x] Unit tests verify identical SHA-256 hash generation for identical input specs.
