@@ -7,9 +7,9 @@
 
 **Blocked by:** 03 — Forensic Extractors for Sample Sheets, Tools, Primers, and FASTQ Evidence
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] SQLite database initializes schema with proper constraints and foreign keys.
-- [ ] Reconciler correlates sample-sheet entries with detected primer schemes and tool metadata.
-- [ ] Transactional batch insertion into SQLite with query helpers.
-- [ ] Unit tests test database operations and reconciliation edge cases.
+- [x] SQLite database initializes schema with proper constraints and foreign keys.
+- [x] Reconciler correlates sample-sheet entries with detected primer schemes and tool metadata.
+- [x] Transactional batch insertion into SQLite with query helpers.
+- [x] Unit tests test database operations and reconciliation edge cases.

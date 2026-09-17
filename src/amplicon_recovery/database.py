@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+import sqlite3
+from typing import Any, Optional
+
+from amplicon_recovery.models import (
+    ExtractedPrimerScheme,
+    ExtractedToolLabel,
+    ReconciliationRecord,
+    RunMetadata,
+)
+
+
+class AmpliconDatabase:
+    """
+    Manages normalized SQLite storage for recovered SARS-CoV-2 amplicon metadata.
+    Enforces foreign keys, indexing, and transactional ACID consistency.
+    """
+
+    SCHEMA_SQL = """
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS runs (
+        run_id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        instrument TEXT,
+        run_date TEXT,
+        spec_source_path TEXT,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS primer_schemes (
+        scheme_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL,
+        scheme_name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        bed_reference TEXT,
+        reference_genome TEXT DEFAULT 'MN908947.3',
+        FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS samples (
+        sample_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        sample_name TEXT NOT NULL,
+        barcode TEXT NOT NULL,
+        primer_scheme_id INTEGER,
+        fastq_r1 TEXT,
+        fastq_r2 TEXT,
+        confidence TEXT NOT NULL,
+        notes TEXT,
+        PRIMARY KEY (sample_id, run_id),
+        FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE,
+        FOREIGN KEY (primer_scheme_id) REFERENCES primer_schemes (scheme_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS tool_metadata (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        version TEXT,
+        label_key TEXT,
+        label_value TEXT,
+        section_source TEXT,
+        FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_log (
+        log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL,
+        source_sha256 TEXT NOT NULL,
+        report_sha256 TEXT NOT NULL,
+        samples_recovered INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_samples_run ON samples(run_id);
+    CREATE INDEX IF NOT EXISTS idx_samples_barcode ON samples(barcode);
+    CREATE INDEX IF NOT EXISTS idx_tool_run ON tool_metadata(run_id);
+    """
+
+    def __init__(self, db_path: str | Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def get_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        return conn
+
+    def init_schema(self) -> None:
+        with self.get_connection() as conn:
+            conn.executescript(self.SCHEMA_SQL)
+
+    def save_run_data(
+        self,
+        run: RunMetadata,
+        schemes: list[ExtractedPrimerScheme],
+        samples: list[ReconciliationRecord],
+        tools: list[ExtractedToolLabel],
+        source_sha256: str,
+        report_sha256: str,
+    ) -> None:
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+        with self.get_connection() as conn:
+            # 1. Insert or update Run
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO runs (run_id, platform, instrument, run_date, spec_source_path, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (run.run_id, run.platform.value, run.instrument, run.run_date, run.spec_source_path, now_iso),
+            )
+
+            # 2. Insert Primer Schemes
+            scheme_id_map: dict[str, int] = {}
+            for s in schemes:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO primer_schemes (run_id, scheme_name, version, bed_reference, reference_genome)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (run.run_id, s.scheme_name, s.version, s.bed_reference, s.reference_genome),
+                )
+                scheme_id_map[s.version] = cursor.lastrowid
+                scheme_id_map[s.scheme_name] = cursor.lastrowid
+
+            # Default scheme ID if present
+            default_scheme_id = list(scheme_id_map.values())[0] if scheme_id_map else None
+
+            # 3. Insert Samples
+            for smp in samples:
+                # Resolve scheme ID
+                sid = default_scheme_id
+                for k, v in scheme_id_map.items():
+                    if k.lower() in smp.primer_scheme.lower():
+                        sid = v
+                        break
+
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO samples (
+                        sample_id, run_id, sample_name, barcode, primer_scheme_id,
+                        fastq_r1, fastq_r2, confidence, notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        smp.sample_id,
+                        run.run_id,
+                        smp.sample_name,
+                        smp.barcode,
+                        sid,
+                        smp.fastq_r1,
+                        smp.fastq_r2,
+                        smp.confidence.value,
+                        smp.notes,
+                    ),
+                )
+
+            # 4. Insert Tool Metadata
+            for t in tools:
+                conn.execute(
+                    """
+                    INSERT INTO tool_metadata (run_id, tool_name, version, label_key, label_value, section_source)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (run.run_id, t.tool_name, t.version, t.key, t.value, t.section),
+                )
+
+            # 5. Insert Audit Log
+            conn.execute(
+                """
+                INSERT INTO audit_log (run_id, source_sha256, report_sha256, samples_recovered, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (run.run_id, source_sha256, report_sha256, len(samples), now_iso),
+            )
+
+    def get_run(self, run_id: str) -> Optional[dict[str, Any]]:
+        with self.get_connection() as conn:
+            row = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            return dict(row) if row else None
+
+    def get_samples(self, run_id: str) -> list[dict[str, Any]]:
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.*, p.scheme_name, p.version as scheme_version
+                FROM samples s
+                LEFT JOIN primer_schemes p ON s.primer_scheme_id = p.scheme_id
+                WHERE s.run_id = ?
+                ORDER BY s.barcode ASC
+                """,
+                (run_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_tools(self, run_id: str) -> list[dict[str, Any]]:
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tool_metadata WHERE run_id = ? ORDER BY tool_name ASC",
+                (run_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_schemes(self, run_id: str) -> list[dict[str, Any]]:
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM primer_schemes WHERE run_id = ? ORDER BY scheme_name ASC",
+                (run_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_summary_stats(self) -> dict[str, int]:
+        with self.get_connection() as conn:
+            total_runs = conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+            total_samples = conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
+            total_schemes = conn.execute("SELECT COUNT(*) FROM primer_schemes").fetchone()[0]
+            total_tools = conn.execute("SELECT COUNT(*) FROM tool_metadata").fetchone()[0]
+            return {
+                "total_runs": total_runs,
+                "total_samples": total_samples,
+                "total_schemes": total_schemes,
+                "total_tools": total_tools,
+            }
