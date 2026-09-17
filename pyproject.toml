@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amplicon-recovery"
+version = "0.1.0"
+description = "Recover SARS-CoV-2 amplicon run metadata from Apptainer specs into normalized SQLite"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [
+    { name = "Genomics Forensics Team" }
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = [
+    "pytest>=8.0.0"
+]
+
+[project.scripts]
+amplicon-recover = "amplicon_recovery.cli:main"
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src"]

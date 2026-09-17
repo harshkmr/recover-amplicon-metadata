@@ -4,8 +4,8 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] `pyproject.toml` configured for Python >=3.12 and `pytest`.
-- [ ] Core data models defined with clear types, immutability where appropriate, and serialization helpers.
-- [ ] Baseline coding standards documented in `docs/CODING_STANDARDS.md`.
+- [x] `pyproject.toml` configured for Python >=3.12 and `pytest`.
+- [x] Core data models defined with clear types, immutability where appropriate, and serialization helpers.
+- [x] Baseline coding standards documented in `docs/CODING_STANDARDS.md`.
