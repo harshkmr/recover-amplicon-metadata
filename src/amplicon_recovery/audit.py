@@ -122,7 +122,7 @@ class AuditEngine:
     def format_text_summary(cls, audit: AuditSummary) -> str:
         lines = [
             "=" * 60,
-            f"FORENSIC AUDIT REPORT — {audit.run_id}",
+            f"FORENSIC AUDIT REPORT - {audit.run_id}",
             "=" * 60,
             f"Source Spec File       : {audit.source_spec_file}",
             f"Source Spec SHA-256    : {audit.source_sha256}",
@@ -134,12 +134,12 @@ class AuditEngine:
             "Detected Tools & Versions:",
         ]
         for tool, ver in sorted(audit.tools_detected.items()):
-            lines.append(f"  • {tool:<20}: {ver}")
+            lines.append(f"  - {tool:<20}: {ver}")
 
         lines.append("-" * 60)
         lines.append("Reconciliation Confidence:")
         for conf, count in sorted(audit.confidence_breakdown.items()):
-            lines.append(f"  • {conf:<20}: {count}")
+            lines.append(f"  - {conf:<20}: {count}")
         lines.append("=" * 60)
 
         return "\n".join(lines)
