@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 import datetime
 from pathlib import Path
 import sqlite3
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from amplicon_recovery.models import (
     ExtractedPrimerScheme,
@@ -38,6 +39,7 @@ class AmpliconDatabase:
         version TEXT NOT NULL,
         bed_reference TEXT,
         reference_genome TEXT DEFAULT 'MN908947.3',
+        UNIQUE (run_id, scheme_name, version),
         FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE
     );
 
@@ -64,6 +66,7 @@ class AmpliconDatabase:
         label_key TEXT,
         label_value TEXT,
         section_source TEXT,
+        UNIQUE (run_id, tool_name, label_key),
         FOREIGN KEY (run_id) REFERENCES runs (run_id) ON DELETE CASCADE
     );
 
@@ -94,8 +97,20 @@ class AmpliconDatabase:
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = self.get_connection()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def init_schema(self) -> None:
-        with self.get_connection() as conn:
+        with self._connect() as conn:
             conn.executescript(self.SCHEMA_SQL)
 
     def save_run_data(
@@ -109,32 +124,48 @@ class AmpliconDatabase:
     ) -> None:
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        with self.get_connection() as conn:
-            # 1. Insert or update Run
+        with self._connect() as conn:
+            # 1. Upsert Run without triggering ON DELETE CASCADE
             conn.execute(
                 """
-                INSERT OR REPLACE INTO runs (run_id, platform, instrument, run_date, spec_source_path, created_at)
+                INSERT INTO runs (run_id, platform, instrument, run_date, spec_source_path, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET
+                    platform = excluded.platform,
+                    instrument = excluded.instrument,
+                    run_date = excluded.run_date,
+                    spec_source_path = excluded.spec_source_path
                 """,
                 (run.run_id, run.platform.value, run.instrument, run.run_date, run.spec_source_path, now_iso),
             )
 
-            # 2. Insert Primer Schemes
+            # 2. Upsert Primer Schemes idempotently
             scheme_id_map: dict[str, int] = {}
             for s in schemes:
-                cursor = conn.execute(
+                conn.execute(
                     """
                     INSERT INTO primer_schemes (run_id, scheme_name, version, bed_reference, reference_genome)
                     VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, scheme_name, version) DO UPDATE SET
+                        bed_reference = excluded.bed_reference,
+                        reference_genome = excluded.reference_genome
                     """,
                     (run.run_id, s.scheme_name, s.version, s.bed_reference, s.reference_genome),
                 )
-                scheme_id_map[s.version] = cursor.lastrowid
-                scheme_id_map[s.scheme_name] = cursor.lastrowid
+                row = conn.execute(
+                    """
+                    SELECT scheme_id FROM primer_schemes
+                    WHERE run_id = ? AND scheme_name = ? AND version = ?
+                    """,
+                    (run.run_id, s.scheme_name, s.version),
+                ).fetchone()
+                scheme_id = row["scheme_id"]
+                scheme_id_map[s.version] = scheme_id
+                scheme_id_map[s.scheme_name] = scheme_id
 
             default_scheme_id = list(scheme_id_map.values())[0] if scheme_id_map else None
 
-            # 3. Insert Samples
+            # 3. Upsert Samples
             for smp in samples:
                 sid = default_scheme_id
                 for k, v in scheme_id_map.items():
@@ -144,10 +175,18 @@ class AmpliconDatabase:
 
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO samples (
+                    INSERT INTO samples (
                         sample_id, run_id, sample_name, barcode, primer_scheme_id,
                         fastq_forward, fastq_reverse, reconciliation_confidence, notes
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(sample_id, run_id) DO UPDATE SET
+                        sample_name = excluded.sample_name,
+                        barcode = excluded.barcode,
+                        primer_scheme_id = excluded.primer_scheme_id,
+                        fastq_forward = excluded.fastq_forward,
+                        fastq_reverse = excluded.fastq_reverse,
+                        reconciliation_confidence = excluded.reconciliation_confidence,
+                        notes = excluded.notes
                     """,
                     (
                         smp.sample_id,
@@ -162,17 +201,21 @@ class AmpliconDatabase:
                     ),
                 )
 
-            # 4. Insert Tool Metadata
+            # 4. Upsert Tool Metadata idempotently
             for t in tools:
                 conn.execute(
                     """
                     INSERT INTO tool_metadata (run_id, tool_name, version, label_key, label_value, section_source)
                     VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, tool_name, label_key) DO UPDATE SET
+                        version = excluded.version,
+                        label_value = excluded.label_value,
+                        section_source = excluded.section_source
                     """,
                     (run.run_id, t.tool_name, t.version, t.key, t.value, t.section),
                 )
 
-            # 5. Insert Audit Log
+            # 5. Append-only Audit Log
             conn.execute(
                 """
                 INSERT INTO audit_log (run_id, source_sha256, report_sha256, samples_recovered, created_at)
@@ -182,12 +225,12 @@ class AmpliconDatabase:
             )
 
     def get_run(self, run_id: str) -> Optional[dict[str, Any]]:
-        with self.get_connection() as conn:
+        with self._connect() as conn:
             row = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
             return dict(row) if row else None
 
     def get_samples(self, run_id: str) -> list[dict[str, Any]]:
-        with self.get_connection() as conn:
+        with self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT s.*, 
@@ -206,7 +249,7 @@ class AmpliconDatabase:
             return [dict(r) for r in rows]
 
     def get_tools(self, run_id: str) -> list[dict[str, Any]]:
-        with self.get_connection() as conn:
+        with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM tool_metadata WHERE run_id = ? ORDER BY tool_name ASC",
                 (run_id,),
@@ -214,15 +257,23 @@ class AmpliconDatabase:
             return [dict(r) for r in rows]
 
     def get_schemes(self, run_id: str) -> list[dict[str, Any]]:
-        with self.get_connection() as conn:
+        with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM primer_schemes WHERE run_id = ? ORDER BY scheme_name ASC",
                 (run_id,),
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def get_audit_log(self, run_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_log WHERE run_id = ? ORDER BY log_id ASC",
+                (run_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def get_summary_stats(self) -> dict[str, int]:
-        with self.get_connection() as conn:
+        with self._connect() as conn:
             total_runs = conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
             total_samples = conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
             total_schemes = conn.execute("SELECT COUNT(*) FROM primer_schemes").fetchone()[0]

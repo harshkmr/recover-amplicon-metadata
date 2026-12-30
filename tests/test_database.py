@@ -90,3 +90,57 @@ def test_database_creation_and_insertion(tmp_path):
     stats = db.get_summary_stats()
     assert stats["total_runs"] == 1
     assert stats["total_samples"] == 2
+
+
+def test_rerun_is_idempotent_and_preserves_audit_log(tmp_path):
+    db_file = tmp_path / "idempotent.db"
+    db = AmpliconDatabase(db_file)
+    db.init_schema()
+
+    run = RunMetadata(
+        run_id="RUN_IDEMP_01",
+        platform=Platform.NANOPORE,
+        instrument="GridION",
+        run_date="2023-09-01",
+        spec_source_path="run.def",
+    )
+    schemes = [
+        ExtractedPrimerScheme(
+            scheme_name="ARTIC",
+            version="V4.1",
+            bed_reference="nCoV-2019.primer.bed",
+        )
+    ]
+    samples = [
+        ReconciliationRecord(
+            sample_id="SAM_001",
+            sample_name="Patient-1",
+            barcode="barcode01",
+            primer_scheme="ARTIC V4.1",
+            confidence=ConfidenceLevel.HIGH,
+        )
+    ]
+    tools = [
+        ExtractedToolLabel(
+            key="Tool_Pangolin",
+            value="4.3.1",
+            tool_name="Pangolin",
+            version="4.3.1",
+            section="labels",
+        )
+    ]
+
+    db.save_run_data(run, schemes, samples, tools, "src_hash_1", "rep_hash_1")
+    db.save_run_data(run, schemes, samples, tools, "src_hash_1", "rep_hash_2")
+
+    assert len(db.get_schemes("RUN_IDEMP_01")) == 1
+    assert len(db.get_tools("RUN_IDEMP_01")) == 1
+    assert len(db.get_samples("RUN_IDEMP_01")) == 1
+
+    audit_entries = db.get_audit_log("RUN_IDEMP_01")
+    assert len(audit_entries) == 2
+    assert [e["report_sha256"] for e in audit_entries] == ["rep_hash_1", "rep_hash_2"]
+
+    # Ensure DB file handle is cleanly closed and deletable on Windows
+    db_file.unlink()
+    assert not db_file.exists()
