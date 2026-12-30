@@ -118,3 +118,49 @@ def test_audit_hash_is_stable_across_os_paths():
     assert a_win.source_spec_file == "run.def"
     assert a_posix.source_spec_file == "run.def"
     assert a_win.reconciled_sha256 == a_posix.reconciled_sha256 == a_rel.reconciled_sha256
+
+
+def test_audit_detects_swapped_barcodes_and_sample_edits(tmp_path):
+    import json
+
+    spec = ApptainerParser.parse_text(SPEC_TEXT, source_name="run.def")
+    run = RunMetadata(run_id="RUN_SWAP_01", platform=Platform.NANOPORE)
+    samples = [
+        ReconciliationRecord(
+            sample_id="SAM01",
+            sample_name="Sample 1",
+            barcode="barcode01",
+            primer_scheme="ARTIC V4.1",
+            fastq_forward="/fastqs/barcode01.fastq.gz",
+            confidence=ConfidenceLevel.HIGH,
+        ),
+        ReconciliationRecord(
+            sample_id="SAM02",
+            sample_name="Sample 2",
+            barcode="barcode02",
+            primer_scheme="ARTIC V4.1",
+            fastq_forward="/fastqs/barcode02.fastq.gz",
+            confidence=ConfidenceLevel.HIGH,
+        ),
+    ]
+    audit = AuditEngine.generate_audit(spec, run, [], samples, [])
+    report_file = tmp_path / "swap_report.json"
+    AuditEngine.save_json_report(audit, report_file)
+
+    assert AuditEngine.verify_report(report_file, audit.reconciled_sha256) is True
+
+    # 1. Swapping barcode01 <-> barcode02 must fail verification even though counts match
+    data = json.loads(report_file.read_text(encoding="utf-8"))
+    data["sample_records"][0]["barcode"], data["sample_records"][1]["barcode"] = (
+        data["sample_records"][1]["barcode"],
+        data["sample_records"][0]["barcode"],
+    )
+    report_file.write_text(json.dumps(data), encoding="utf-8")
+    assert AuditEngine.verify_report(report_file, audit.reconciled_sha256) is False
+
+    # 2. Editing a sample_id must fail verification
+    AuditEngine.save_json_report(audit, report_file)
+    data = json.loads(report_file.read_text(encoding="utf-8"))
+    data["sample_records"][0]["sample_id"] = "SAM99"
+    report_file.write_text(json.dumps(data), encoding="utf-8")
+    assert AuditEngine.verify_report(report_file, audit.reconciled_sha256) is False

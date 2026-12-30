@@ -165,6 +165,7 @@ class AuditSummary:
     confidence_breakdown: dict[str, int]
     reconciled_sha256: str
     created_at: str
+    sample_records: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -176,6 +177,7 @@ class AuditSummary:
             "primer_schemes_detected": sorted(self.primer_schemes_detected),
             "tools_detected": dict(sorted(self.tools_detected.items())),
             "confidence_breakdown": dict(sorted(self.confidence_breakdown.items())),
+            "sample_records": self.sample_records,
             "reconciled_sha256": self.reconciled_sha256,
             "created_at": self.created_at,
         }

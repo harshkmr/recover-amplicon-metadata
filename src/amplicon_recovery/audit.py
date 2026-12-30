@@ -27,6 +27,23 @@ class AuditEngine:
         """Return a cross-OS canonical basename for a spec path."""
         return source_name.replace("\\", "/").rstrip("/").split("/")[-1]
 
+    @staticmethod
+    def _canonicalize_sample_records(records: list[dict[str, Any]]) -> list[dict[str, str]]:
+        """Normalize and deterministically sort sample-level records for hashing."""
+        normalized = [
+            {
+                "barcode": str(r.get("barcode") or ""),
+                "fastq_forward": str(r.get("fastq_forward") or r.get("fastq_r1") or ""),
+                "fastq_reverse": str(r.get("fastq_reverse") or r.get("fastq_r2") or ""),
+                "primer_scheme": str(r.get("primer_scheme") or ""),
+                "reconciliation_confidence": str(r.get("reconciliation_confidence") or r.get("confidence") or ""),
+                "sample_id": str(r.get("sample_id") or ""),
+                "sample_name": str(r.get("sample_name") or ""),
+            }
+            for r in records
+        ]
+        return sorted(normalized, key=lambda r: (r["barcode"], r["sample_id"], r["sample_name"]))
+
     @classmethod
     def generate_audit(
         cls,
@@ -51,11 +68,16 @@ class AuditEngine:
             k = s.confidence.value
             confidence_counts[k] = confidence_counts.get(k, 0) + 1
 
+        canonical_samples = cls._canonicalize_sample_records(
+            [s.to_dict() for s in samples]
+        )
+
         # 3. Canonicalized audit payload for cryptographic hashing
         canonical_payload = {
             "confidence_breakdown": dict(sorted(confidence_counts.items())),
             "primer_schemes_detected": sorted(primer_schemes_detected),
             "run_id": run.run_id,
+            "sample_records": canonical_samples,
             "source_sha256": source_sha256,
             "source_spec_file": normalized_source,
             "tools_detected": dict(sorted(tools_dict.items())),
@@ -76,6 +98,7 @@ class AuditEngine:
             confidence_breakdown=confidence_counts,
             reconciled_sha256=reconciled_sha256,
             created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            sample_records=canonical_samples,
         )
 
     @staticmethod
@@ -110,6 +133,7 @@ class AuditEngine:
             "confidence_breakdown": dict(sorted(data.get("confidence_breakdown", {}).items())),
             "primer_schemes_detected": sorted(data.get("primer_schemes_detected", [])),
             "run_id": data.get("run_id", ""),
+            "sample_records": cls._canonicalize_sample_records(data.get("sample_records", [])),
             "source_sha256": data.get("source_sha256", ""),
             "source_spec_file": cls.normalize_source_name(data.get("source_spec_file", "")),
             "tools_detected": dict(sorted(data.get("tools_detected", {}).items())),
