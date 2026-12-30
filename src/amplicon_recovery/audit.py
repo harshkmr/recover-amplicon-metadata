@@ -22,6 +22,11 @@ class AuditEngine:
     SHA-256 hashes for data integrity certification.
     """
 
+    @staticmethod
+    def normalize_source_name(source_name: str) -> str:
+        """Return a cross-OS canonical basename for a spec path."""
+        return source_name.replace("\\", "/").rstrip("/").split("/")[-1]
+
     @classmethod
     def generate_audit(
         cls,
@@ -31,8 +36,9 @@ class AuditEngine:
         samples: list[ReconciliationRecord],
         tools: list[ExtractedToolLabel],
     ) -> AuditSummary:
-        # 1. Source SHA-256
+        # 1. Source SHA-256 and canonical source name
         source_sha256 = hashlib.sha256(spec.raw_content.encode("utf-8")).hexdigest()
+        normalized_source = cls.normalize_source_name(spec.source_name)
 
         # 2. Metrics
         total_samples = len(samples)
@@ -51,7 +57,7 @@ class AuditEngine:
             "primer_schemes_detected": sorted(primer_schemes_detected),
             "run_id": run.run_id,
             "source_sha256": source_sha256,
-            "source_spec_file": spec.source_name,
+            "source_spec_file": normalized_source,
             "tools_detected": dict(sorted(tools_dict.items())),
             "total_barcodes_assigned": assigned_barcodes,
             "total_samples_recovered": total_samples,
@@ -60,7 +66,7 @@ class AuditEngine:
         reconciled_sha256 = cls.compute_payload_hash(canonical_payload)
 
         return AuditSummary(
-            source_spec_file=spec.source_name,
+            source_spec_file=normalized_source,
             source_sha256=source_sha256,
             run_id=run.run_id,
             total_samples_recovered=total_samples,
@@ -105,7 +111,7 @@ class AuditEngine:
             "primer_schemes_detected": sorted(data.get("primer_schemes_detected", [])),
             "run_id": data.get("run_id", ""),
             "source_sha256": data.get("source_sha256", ""),
-            "source_spec_file": data.get("source_spec_file", ""),
+            "source_spec_file": cls.normalize_source_name(data.get("source_spec_file", "")),
             "tools_detected": dict(sorted(data.get("tools_detected", {}).items())),
             "total_barcodes_assigned": data.get("total_barcodes_assigned", 0),
             "total_samples_recovered": data.get("total_samples_recovered", 0),

@@ -7,7 +7,7 @@ from amplicon_recovery.cli import recover_metadata
 from amplicon_recovery.database import AmpliconDatabase
 from amplicon_recovery.parser import ApptainerParser, ApptainerSpec
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "recover_metadata",

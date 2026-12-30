@@ -103,3 +103,18 @@ def test_audit_report_tamper_detection(tmp_path):
 
     # Must fail because recalculated cryptographic hash does not match payload!
     assert AuditEngine.verify_report(report_file, audit.reconciled_sha256) is False
+
+
+def test_audit_hash_is_stable_across_os_paths():
+    win_spec = ApptainerParser.parse_text(SPEC_TEXT, source_name=r"C:\lab\tests\fixtures\run.def")
+    posix_spec = ApptainerParser.parse_text(SPEC_TEXT, source_name="/home/lab/tests/fixtures/run.def")
+    rel_spec = ApptainerParser.parse_text(SPEC_TEXT, source_name="run.def")
+    run = RunMetadata(run_id="RUN_OS_01", platform=Platform.NANOPORE)
+
+    a_win = AuditEngine.generate_audit(win_spec, run, [], [], [])
+    a_posix = AuditEngine.generate_audit(posix_spec, run, [], [], [])
+    a_rel = AuditEngine.generate_audit(rel_spec, run, [], [], [])
+
+    assert a_win.source_spec_file == "run.def"
+    assert a_posix.source_spec_file == "run.def"
+    assert a_win.reconciled_sha256 == a_posix.reconciled_sha256 == a_rel.reconciled_sha256
