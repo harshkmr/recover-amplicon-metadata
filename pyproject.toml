@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "amplicon-recovery"
-version = "0.1.0"
+version = "0.2.0"
 description = "Recover SARS-CoV-2 amplicon run metadata from Apptainer specs into normalized SQLite"
 readme = "README.md"
 requires-python = ">=3.12"

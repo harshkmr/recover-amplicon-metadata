@@ -15,7 +15,7 @@ class PrimerSchemeExtractor:
 
     # Matches ARTIC and Midnight scheme references
     ARTIC_VERSION_RE = re.compile(
-        r"(?:ARTIC|nCoV-2019|ncov)[/_ -]+(v?[0-9]+(?:\.[0-9]+)*)",
+        r"(?:ARTIC|nCoV-2019|ncov)[/_ -]+(?!2019(?:\b|[/_ .-]))(v?[0-9]+(?:\.[0-9]+)*)",
         re.IGNORECASE,
     )
     MIDNIGHT_RE = re.compile(

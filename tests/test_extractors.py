@@ -99,10 +99,25 @@ def test_primer_scheme_extractor():
     assert len(schemes) >= 1
     assert any("V4.1" in s.version for s in schemes)
     assert any("ARTIC" in s.scheme_name for s in schemes)
+    assert all(s.version != "V2019" for s in schemes)
 
     spec_illumina = ApptainerParser.parse_text(SPEC_ILLUMINA)
     schemes_illumina = PrimerSchemeExtractor.extract(spec_illumina)
     assert any("V3" in s.version for s in schemes_illumina)
+    assert all(s.version != "V2019" for s in schemes_illumina)
+
+
+def test_primer_scheme_excludes_ncov_2019_year_false_positive():
+    raw = """%post
+    mkdir -p /opt/artic-ncov2019/primer_schemes/nCoV-2019/V4.1
+    wget -O /opt/artic-ncov2019/primer_schemes/nCoV-2019/V4.1/nCoV-2019.primer.bed \\
+        https://raw.githubusercontent.com/artic-network/primer-schemes/master/nCoV-2019/V4.1/nCoV-2019.primer.bed
+    echo "ref ncov-2019"
+    """
+    spec = ApptainerParser.parse_text(raw)
+    schemes = PrimerSchemeExtractor.extract(spec)
+    versions = {s.version for s in schemes}
+    assert versions == {"V4.1"}
 
 
 def test_fastq_evidence_extractor():
